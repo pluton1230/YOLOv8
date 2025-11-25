@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Conteo de Personas — PC o Teléfono</title>
+  <style>
+    body{background:#111;color:#fff;font-family:system-ui;margin:0}
+    .wrap{max-width:980px;margin:0 auto;padding:16px;text-align:center}
+
+    /* ---- Pantalla de cámara estilo TV ---- */
+    #mjpeg {
+      width: 100%;
+      height: 480px;
+      object-fit: contain;
+      background: #000;       /* barras negras */
+      border: 2px solid #25C50E;
+      border-radius: 10px;
+    }
+
+    h1{margin:8px 0 12px}
+    .row{display:flex;flex-wrap:wrap;gap:16px;justify-content:center}
+    .card{flex:1 1 380px;background:#1b1b1b;border:1px solid #333;border-radius:12px;padding:16px}
+
+    /* Solo para otras imágenes, SIN tocar mjpeg */
+    img:not(#mjpeg){
+      max-width:100%;
+      border:2px solid #25C50E;
+      border-radius:10px;
+    }
+
+    .pill{display:inline-block;background:#222;border:1px solid #444;padding:6px 10px;border-radius:999px;color:#bbb}
+    #count{font-size:3rem;color:#25C50E;font-weight:800;margin:8px 0 0}
+    .src-box{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+    input,button{padding:10px;border-radius:8px;border:1px solid #444;background:#181818;color:#fff}
+    button{cursor:pointer}
+
+    .status-ok{
+      background:#12351a;
+      border:1px solid #25C50E;
+      color:#b9ffb0;
+    }
+    .status-warning{
+      background:#3a300e;
+      border:1px solid #f8d34a;
+      color:#ffeaa0;
+    }
+    .status-danger{
+      background:#3a1414;
+      border:1px solid #ff4a4a;
+      color:#ffb0b0;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Conteo de Personas</h1>
+    <p class="pill">YOLOv8 + Flask · Zona relativa</p>
+
+    <div class="card">
+      <h3>Selección de fuente</h3>
+      <div class="src-box">
+        <button onclick="setSrc('0')">Usar cámara de la PC</button>
+        <input id="ip" placeholder="rtsp://...  ó  http://IP:8080/video" size="40"/>
+        <button onclick="useIP()">Usar cámara del teléfono</button>
+      </div>
+      <p style="color:#aaa;margin-top:8px">
+        Para teléfono:
+        <br>• <b>RTSP</b>: emite con Larix hacia un servidor RTSP (p.ej. MediaMTX) y pon aquí la URL rtsp://
+        <br>• <b>IP Webcam</b> (Android): activa “Stream de vídeo” y usa <code>http://IP:8080/video</code>
+      </p>
+    </div>
+
+    <div class="row" style="margin-top:12px">
+      <div class="card">
+        <h3>Procesado (servidor)</h3>
+        <img id="mjpeg" src="/video" alt="stream procesado"/>
+        <div id="count">0</div>
+        <div id="density" style="margin-top:6px;color:#ccc;font-size:0.9rem">
+          0.00 pers/m²
+        </div>
+        <div id="status" class="status-ok" style="margin-top:8px;font-weight:600;padding:8px;border-radius:8px;">
+          Aforo dentro de lo permitido
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function setSrc(src){
+      try{
+        const r = await fetch('/source', {
+          method:'POST',
+          headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({src})
+        });
+        const j = await r.json();
+        console.log('source set:', j);
+      }catch(e){
+        alert('No se pudo cambiar la fuente: '+e.message);
+      }
+    }
+
+    function useIP(){
+      const val = document.getElementById('ip').value.trim();
+      if(!val) return alert('Ingresa una URL RTSP o HTTP');
+      setSrc(val);
+    }
+
+    async function pollCount(){
+      try{
+        const r = await fetch('/count');
+        const j = await r.json();
+
+        const countEl   = document.getElementById('count');
+        const densityEl = document.getElementById('density');
+        const statusEl  = document.getElementById('status');
+
+        const people = j.people ?? 0;
+        const density = j.density ?? 0;
+        const maxAforo = j.max_aforo ?? 0;
+
+        countEl.textContent = people;
+        densityEl.textContent = `${density.toFixed(2)} pers/m² · máx ${maxAforo} personas`;
+
+        // Estado visual
+        const ratio = maxAforo > 0 ? people / maxAforo : 0;
+
+        statusEl.classList.remove('status-ok','status-warning','status-danger');
+
+        if(people > maxAforo){
+          statusEl.classList.add('status-danger');
+          statusEl.textContent = '¡AFORO EXCEDIDO! Riesgo de multa para la empresa';
+        }else if(ratio > 0.8){
+          statusEl.classList.add('status-warning');
+          statusEl.textContent = 'Aforo cercano al máximo, precaución';
+        }else{
+          statusEl.classList.add('status-ok');
+          statusEl.textContent = 'Aforo dentro de lo permitido';
+        }
+      }catch(e){
+        console.warn(e);
+      }
+      setTimeout(pollCount, 700);
+    }
+
+    pollCount();
+  </script>
+</body>
+</html>
